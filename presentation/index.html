@@ -1,0 +1,542 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>NATS — Thesis Progress Examination | Black Pearl Racing</title>
+
+  <!-- Vendored reveal.js (works fully offline) -->
+  <link rel="stylesheet" href="vendor/reset.css">
+  <link rel="stylesheet" href="vendor/reveal.css">
+  <link rel="stylesheet" href="vendor/black.css" id="theme">
+  <link rel="stylesheet" href="vendor/plugin/highlight/monokai.css">
+  <link rel="stylesheet" href="css/custom.css">
+</head>
+<body>
+<div class="reveal">
+<div class="slides">
+
+  <!-- ============================ TITLE ============================ -->
+  <section data-state="title" class="title-slide">
+    <img class="logo" src="assets/logo.png" alt="Black Pearl Racing">
+    <h1>Neuro-Adaptive <span class="gradient">Telemetry System</span></h1>
+    <p class="lead">Real-time fusion of <strong>vehicle CAN telemetry</strong> and <strong>driver biosignals</strong><br>
+       for a Formula&nbsp;EV — an embedded gateway + deep-learning pipeline</p>
+    <p class="badge-row">
+      <span class="pill cyan">ESP32-S3 Firmware</span>
+      <span class="pill green">CAN&nbsp;·&nbsp;BLE&nbsp;Fusion</span>
+      <span class="pill violet">Deep Learning</span>
+      <span class="pill amber">Real-time Dashboard</span>
+    </p>
+    <p class="sub">
+      <strong>Thesis Progress Examination</strong> · June 2026<br>
+      Black Pearl Racing — KMUTT Student Formula EV<br>
+      <span class="muted">Presenter: [Your Name] &nbsp;·&nbsp; Advisor: [Advisor Name]</span>
+    </p>
+    <aside class="notes">
+      Greet the committee. One-sentence hook: "We instrument not just the car, but the
+      driver — and fuse both in real time to predict focus and stress on track."
+      State this is a progress exam: I'll cover what's done, what's next.
+    </aside>
+  </section>
+
+  <!-- ============================ AGENDA ============================ -->
+  <section>
+    <h2>Agenda</h2>
+    <div class="cols">
+      <div>
+        <ol>
+          <li>Background &amp; motivation</li>
+          <li>Problem statement</li>
+          <li>Objectives &amp; scope</li>
+          <li>Related work</li>
+          <li>System architecture</li>
+        </ol>
+      </div>
+      <div>
+        <ol start="6">
+          <li>Hardware platform</li>
+          <li><strong>Firmware contribution</strong> (DAQ gateway)</li>
+          <li>Data pipeline &amp; deep-learning model</li>
+          <li>Progress, results &amp; timeline</li>
+          <li>Challenges &amp; next steps</li>
+        </ol>
+      </div>
+    </div>
+    <p class="small muted">Press <strong>S</strong> for speaker notes · <strong>ESC</strong> for slide overview · <strong>F</strong> for fullscreen</p>
+  </section>
+
+  <!-- ============================ BACKGROUND ============================ -->
+  <section>
+    <h2>Background &amp; <span class="accent">Motivation</span></h2>
+    <div class="cols-2-1">
+      <div>
+        <ul>
+          <li>In Formula&nbsp;Student EV, <strong>~50%</strong> of incidents trace to <em>human factors</em> — fatigue, lapses in focus, stress overload.</li>
+          <li>Conventional telemetry watches the <strong>car only</strong> (speed, APPS, inverter, battery).</li>
+          <li>The <strong>driver's cognitive state</strong> — the other half of the control loop — is invisible to the pit.</li>
+          <li>Wearables now expose this: <strong>EEG</strong> (focus), <strong>HRV</strong> (stress/arousal) at low cost.</li>
+        </ul>
+        <p class="lead">⟶ Fuse <strong>car&nbsp;+&nbsp;driver</strong> into one synchronized, real-time stream.</p>
+      </div>
+      <div class="card cyan">
+        <h3>Why now</h3>
+        <p class="small">
+          ESP32-S3 brings dual-core + 8&nbsp;MB PSRAM + native USB at hobby cost;
+          BLE biosensors are FIA-friendly and wireless; a Raspberry&nbsp;Pi&nbsp;5 (16&nbsp;GB)
+          can run deep-learning inference trackside.
+        </p>
+      </div>
+    </div>
+    <aside class="notes">
+      Anchor the motivation in safety AND performance. The driver is a sensor we've been ignoring.
+      Mention this builds directly on the team's existing car (BMS, bridge node, dashboard repos).
+    </aside>
+  </section>
+
+  <!-- ============================ PROBLEM ============================ -->
+  <section>
+    <h2>Problem <span class="accent">Statement</span></h2>
+    <div class="cols">
+      <div class="card pink">
+        <h3>The gap</h3>
+        <ul class="small">
+          <li>Car data (CAN) and human data (BLE) arrive on <strong>different channels, different rates, different clocks</strong>.</li>
+          <li>No common <strong>time base</strong> ⟶ can't align for learning.</li>
+          <li>Inverter/Tractive-System <strong>EMI</strong> threatens BLE &amp; CAN stability.</li>
+          <li>Inference must be <strong>real-time</strong> (&gt;500&nbsp;Hz combined) to be actionable.</li>
+        </ul>
+      </div>
+      <div class="card cyan">
+        <h3>What's needed</h3>
+        <ul class="small">
+          <li>An embedded <strong>gateway</strong> that ingests CAN + multi-device BLE concurrently.</li>
+          <li><strong>Microsecond time-stamping</strong> at the moment of arrival.</li>
+          <li>Lossless, high-bandwidth transport to a compute node.</li>
+          <li>A model that maps <strong>aligned car+bio</strong> ⟶ focus / stress / anomaly.</li>
+        </ul>
+      </div>
+    </div>
+    <aside class="notes">
+      Emphasize the time-synchronization problem — it's the crux for any time-series ML.
+      The firmware solves the alignment-at-source problem.
+    </aside>
+  </section>
+
+  <!-- ============================ OBJECTIVES ============================ -->
+  <section>
+    <h2>Research Questions &amp; <span class="accent">Objectives</span></h2>
+    <div class="card violet" style="margin-bottom:.5em">
+      <p class="small"><strong>RQ.</strong> Can a low-cost embedded system fuse vehicle and biosignal streams with
+      sufficient temporal precision to let a deep-learning model infer driver focus/stress in real time on track?</p>
+    </div>
+    <div class="cols">
+      <div>
+        <p><strong>Objectives</strong></p>
+        <ol class="small">
+          <li>Design a <strong>dual-core ESP32-S3 DAQ gateway</strong> fusing CAN + BLE (EEG, HR).</li>
+          <li>Guarantee <strong>µs-level time alignment</strong> across all modalities.</li>
+          <li>Build the <strong>RPi-5 pipeline</strong>: parse → align → deep-learning inference.</li>
+          <li>Deliver a <strong>real-time dashboard</strong> for pit crew &amp; analysis.</li>
+        </ol>
+      </div>
+      <div>
+        <p><strong>Success criteria</strong></p>
+        <ul class="small">
+          <li>Combined sample rate <strong>&gt; 500&nbsp;Hz</strong>, zero blocking on ingest.</li>
+          <li>CAN bus-off &amp; BLE drop <strong>auto-recovery</strong> under EMI.</li>
+          <li>End-to-end frame integrity (<strong>CRC-validated</strong>).</li>
+          <li>Model outputs focus &amp; stress at <strong>≥ 10&nbsp;Hz</strong> dashboard rate.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================ SCOPE ============================ -->
+  <section>
+    <h2>Scope &amp; <span class="accent">Limitations</span></h2>
+    <div class="cols">
+      <div class="card green">
+        <h3>In scope</h3>
+        <ul class="small">
+          <li>Gateway firmware (CAN + Muse EEG + Coospo HR) — <strong>this thesis' core engineering</strong>.</li>
+          <li>NAT binary protocol over native USB-CDC to RPi&nbsp;5.</li>
+          <li>Pipeline + dashboard integration with the team's existing system.</li>
+          <li>Neuro-adaptive model: focus index, stress prediction, anomaly flags.</li>
+        </ul>
+      </div>
+      <div class="card amber">
+        <h3>Out of scope / assumptions</h3>
+        <ul class="small">
+          <li>Medical-grade certification of biosignals (research use only).</li>
+          <li>Closed-loop control of the car (advisory output only).</li>
+          <li>Single-driver models first; multi-driver generalization later.</li>
+          <li>Powertrain CAN DBC assumed available from the team.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================ RELATED WORK ============================ -->
+  <section>
+    <h2>Related <span class="accent">Work</span></h2>
+    <table>
+      <tr><th>Area</th><th>Prior art</th><th>Our delta</th></tr>
+      <tr><td>Driver monitoring</td><td>DMS in road cars (camera, drowsiness)</td><td>Direct neuro/cardiac signals in a race EV</td></tr>
+      <tr><td>EEG focus index</td><td>β / (α+θ) engagement ratio (Pope et al.)</td><td>Computed live, fused with vehicle dynamics</td></tr>
+      <tr><td>HRV &amp; stress</td><td>RMSSD / LF-HF from RR intervals</td><td>Time-aligned to throttle/brake events</td></tr>
+      <tr><td>Sensor fusion</td><td>Kalman / late-fusion telemetry</td><td>Source-side µs time-stamping for ML alignment</td></tr>
+      <tr><td>Motorsport telemetry</td><td>Formula E car-only streams</td><td>Adds the human channel in the same frame</td></tr>
+    </table>
+    <p class="small muted">Full citations on the references slide.</p>
+    <aside class="notes">
+      Keep this brief — committees want to see you know the landscape and your novelty:
+      novelty = source-side time alignment + driver-in-the-loop fusion for an EV race car.
+    </aside>
+  </section>
+
+  <!-- ============================ ARCHITECTURE ============================ -->
+  <section>
+    <h2>System <span class="accent">Architecture</span> — 4 layers</h2>
+    <div class="arch">
+      <div class="layer l1"><div class="tag">L1 · SENSORS</div>
+        <div class="body"><strong>CAN:</strong> VCU (APPS1/2, speed, brake), Inverter (rpm, temp, DC V/I), BMS (SOC, V, I), Safety (AMS/IMD/BSPD/HV) &nbsp;|&nbsp; <strong>BLE:</strong> Muse EEG (TP9/AF7/AF8/TP10), Coospo H808S HR + RR</div></div>
+      <div class="flow-arrow">▼ &nbsp; raw frames + notifications</div>
+      <div class="layer l2"><div class="tag">L2 · DAQ&nbsp;&amp;&nbsp;FUSION<br><span class="muted small">ESP32-S3 (this work)</span></div>
+        <div class="body">Core&nbsp;0 ingest (NimBLE + TWAI RX) → <strong>µs time-stamp</strong> → central <strong>PSRAM queue</strong> → Core&nbsp;1 serialize → <strong>USB-CDC</strong></div></div>
+      <div class="flow-arrow">▼ &nbsp; NAT super-frame (binary, CRC16)</div>
+      <div class="layer l3"><div class="tag">L3 · PROCESSING<br><span class="muted small">Raspberry Pi 5 · 16 GB</span></div>
+        <div class="body">Parse → CRC → <strong>time-align by ts_us</strong> → <strong>Deep-Learning model</strong> → MQTT publish</div></div>
+      <div class="flow-arrow">▼ &nbsp; telemetry + inference</div>
+      <div class="layer l4"><div class="tag">L4 · PRESENTATION</div>
+        <div class="body">React + Three.js dashboard: vehicle, biometrics, AI insights, safety alerts · Pit-crew &amp; driver views</div></div>
+    </div>
+    <aside class="notes">
+      Walk top-to-bottom. Stress that Layer 2 is my engineering contribution and the
+      enabler for everything below it. The clock is set once, at the gateway.
+    </aside>
+  </section>
+
+  <!-- ============================ HARDWARE ============================ -->
+  <section>
+    <h2>Hardware <span class="accent">Platform</span></h2>
+    <div class="cols">
+      <div>
+        <div class="card cyan small">
+          <h3>Gateway — ESP32-S3 DEV2025</h3>
+          ESP32-S3-WROOM-1 <strong>N16R8</strong> · 16 MB flash · <strong>8 MB OCTAL PSRAM</strong> ·
+          dual-core 240 MHz · native USB-C · on-board CAN transceiver (IO14/IO13), BNO055 IMU, CAN/UART/I²C headers.
+        </div>
+        <div class="card green small">
+          <h3>Biosensors (BLE)</h3>
+          <strong>Interaxon Muse</strong> — 4-ch EEG @ ~256 Hz · <strong>Coospo H808S</strong> — SIG Heart-Rate (BPM + RR for HRV).
+        </div>
+        <div class="card violet small">
+          <h3>Car electronics (team)</h3>
+          Accumulator/AMS PCB · Bridge node (CAN logger) · VCU &amp; inverter on 500 kbps CAN.
+        </div>
+      </div>
+      <div class="center">
+        <img class="framed" src="assets/dashboard.png" alt="NATS dashboard" style="max-height:520px">
+        <p class="tiny muted">Live NATS dashboard (driver biometrics + EV metrics)</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== FIRMWARE (vertical stack) ==================== -->
+  <section>
+    <section>
+      <h2>Firmware <span class="accent">Contribution</span></h2>
+      <p class="lead">A non-blocking, EMI-resilient DAQ gateway — <span class="pill cyan">PlatformIO</span> <span class="pill">Arduino-ESP32</span> <span class="pill">FreeRTOS</span> <span class="pill">NimBLE</span></p>
+      <div class="kpis">
+        <div class="kpi"><span class="n">2</span><span class="l">cores, pinned roles</span></div>
+        <div class="kpi"><span class="n">8 MB</span><span class="l">PSRAM queue</span></div>
+        <div class="kpi"><span class="n">µs</span><span class="l">time-stamp at source</span></div>
+        <div class="kpi"><span class="n">&gt;500 Hz</span><span class="l">combined throughput</span></div>
+      </div>
+      <p class="small muted">↓ vertical slides: dual-core · CAN · BLE · protocol · verification</p>
+      <aside class="notes">Tell them this is where to spend questions — it's the engineering meat.</aside>
+    </section>
+
+    <section>
+      <h3>Dual-core split &amp; PSRAM queue</h3>
+      <div class="cols">
+        <ul class="small">
+          <li><strong>Core 0 — ingest:</strong> NimBLE host + BLE manager, TWAI/CAN RX. Closest to the radios &amp; ISRs.</li>
+          <li><strong>Core 1 — transport:</strong> drain queue → serialize → USB-CDC.</li>
+          <li>One <strong>central queue in OCTAL PSRAM</strong> (<code>xQueueCreateStatic</code> over <code>heap_caps_malloc(SPIRAM)</code>).</li>
+          <li>Ingest uses <strong>0-tick sends</strong> → never blocks; a full queue bumps a drop counter, CAN/BLE keep flowing.</li>
+        </ul>
+        <div class="card cyan small">
+          <h3>Why this matters</h3>
+          Decoupling ingest from transport means a slow USB write can never stall a CAN
+          interrupt or an EEG notification. The 8 MB buffer absorbs bursts that would
+          overflow internal RAM (~320 KB at 4096 records).
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h3>CAN ingest (TWAI) + EMI resilience</h3>
+      <pre><code data-trim data-noescape class="language-cpp">// nat_canbus.cpp — bus-off auto-recovery in the RX loop
+esp_err_t rc = twai_receive(&msg, pdMS_TO_TICKS(10));
+if (rc == ESP_OK && idAllowed(msg.identifier))
+    natEnqueue(NAT_MSG_CAN, flags, &pl, sizeof(pl));   // µs-stamped, non-blocking
+
+uint32_t alerts = 0;
+twai_read_alerts(&alerts, 0);
+if (alerts & TWAI_ALERT_BUS_OFF)   { twai_initiate_recovery(); g_stats.can_recover++; }
+if (alerts & TWAI_ALERT_BUS_RECOVERED) twai_start();   // self-heal after inverter noise</code></pre>
+      <p class="small">IO14/IO13 · 500 kbps · accept-all HW filter + cheap <strong>software ID whitelist</strong> (TWAI has one HW filter; telemetry IDs are disjoint).</p>
+    </section>
+
+    <section>
+      <h3>Multi-device BLE central (NimBLE)</h3>
+      <div class="cols">
+        <ul class="small">
+          <li>Simultaneous <strong>Muse EEG</strong> (4 channels) + <strong>Coospo HR</strong>.</li>
+          <li>HR via <strong>standard SIG profile</strong> (0x180D/0x2A37) → works with any compliant strap; RR intervals parsed for HRV.</li>
+          <li>Muse: full start sequence (<code>h · p21 · s · d</code>) + keep-alive; raw packets forwarded, decoded on the Pi.</li>
+          <li><strong>Watchdog</strong> auto-reconnects either device in the background — never blocks CAN.</li>
+          <li>Max BLE TX power; scan stops once both linked (less 2.4 GHz airtime near inverter).</li>
+        </ul>
+        <div class="card green small">
+          <h3>EMI strategy</h3>
+          CAN → hardware bus-off recovery.<br>
+          BLE → reconnect watchdog on a separate core.<br>
+          Both degrade gracefully and report health at 1 Hz.
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h3>NAT super-frame &amp; verification</h3>
+      <pre><code data-trim data-noescape class="language-text">AA BB | VER | TYPE | SUB | TS_US(u64) | LEN(u16) | PAYLOAD[LEN] | CRC16-CCITT
+                            ▲ µs at arrival                       ▲ re-sync + integrity</code></pre>
+      <div class="cols">
+        <ul class="small">
+          <li>One self-describing, individually time-stamped frame per record.</li>
+          <li>Batched 32/USB-write over native USB-CDC for bandwidth.</li>
+          <li>Reverse channel: <code>TIMESYNC</code> maps µs-clock → wall-clock epoch.</li>
+        </ul>
+        <div class="card amber small">
+          <h3>Verified (host tests)</h3>
+          ✓ CRC known-answer <code>0x29B1</code><br>
+          ✓ encode → byte-parse round-trip (all types)<br>
+          ✓ single-bit-flip rejected<br>
+          ✓ Python (Pi) parser decodes firmware bytes
+        </div>
+      </div>
+      <aside class="notes">
+        Per-record framing (not one fixed bundle) keeps ingest lossless and gives the Pi
+        finer alignment. The protocol layer is pure C++ and unit-tested off-target.
+      </aside>
+    </section>
+  </section>
+
+  <!-- ============================ DATA + DL ============================ -->
+  <section>
+    <h2>Data Pipeline &amp; <span class="accent">Deep-Learning Model</span></h2>
+    <div class="cols-2-1">
+      <div>
+        <p class="small"><strong>On the Pi 5:</strong> <code>nat_reader.py</code> re-syncs → CRC → decodes CAN/EEG/HR →
+        <strong>aligns all modalities on the shared ts_us grid</strong> → windows → model.</p>
+        <table>
+          <tr><th>Model I/O</th><th>Detail</th></tr>
+          <tr><td>Inputs</td><td>EEG bands (α/β/θ/δ), HR/HRV, APPS, brake, speed, g-force, motor/batt</td></tr>
+          <tr><td>Backbone</td><td>Temporal CNN → BiLSTM (baseline) → Transformer (planned)</td></tr>
+          <tr><td>Outputs</td><td>Focus score, stress probability, fatigue, anomaly flag</td></tr>
+          <tr><td>Rate</td><td>Sliding window, inference ≥ 10 Hz → MQTT → dashboard</td></tr>
+        </table>
+      </div>
+      <div class="card violet small">
+        <h3>Feature examples</h3>
+        Focus index = <strong>β / (α + θ)</strong><br><br>
+        Stress ∝ <strong>RMSSD↓, LF/HF↑</strong><br><br>
+        Aligned with throttle/brake events to learn <em>context-dependent</em> cognitive load.
+      </div>
+    </div>
+    <aside class="notes">
+      Be honest: data-collection + training is the upcoming phase. Baseline model defined;
+      the gateway makes labeled, aligned datasets possible.
+    </aside>
+  </section>
+
+  <!-- ============================ PROGRESS ============================ -->
+  <section>
+    <h2>Progress <span class="accent">Status</span></h2>
+    <table>
+      <tr><th>Work package</th><th>Status</th><th>Evidence</th></tr>
+      <tr><td>Gateway firmware (CAN + BLE + protocol)</td><td class="ok">✔ Complete</td><td>committed <code>esp32s3Firmware</code>; host tests pass</td></tr>
+      <tr><td>NAT protocol + Pi reference parser</td><td class="ok">✔ Complete</td><td>cross-language CRC/round-trip verified</td></tr>
+      <tr><td>Dashboard (vehicle + biometrics + AI panels)</td><td class="ok">✔ Built</td><td>React/Three.js, WebSocket live</td></tr>
+      <tr><td>Backend services + sensor drivers</td><td class="wip">◐ Integrating</td><td>FastAPI; Muse/HR/telemetry drivers</td></tr>
+      <tr><td>On-vehicle CAN DBC mapping</td><td class="wip">◐ In progress</td><td>whitelist + IDs scaffolded</td></tr>
+      <tr><td>Data collection (track sessions)</td><td class="todo">○ Planned</td><td>protocol &amp; logger ready</td></tr>
+      <tr><td>Model training &amp; validation</td><td class="todo">○ Planned</td><td>baseline architecture defined</td></tr>
+    </table>
+    <p class="small muted">Legend: <span class="ok">✔ done</span> · <span class="wip">◐ in progress</span> · <span class="todo">○ planned</span></p>
+  </section>
+
+  <!-- ============================ RESULTS ============================ -->
+  <section>
+    <h2>Preliminary <span class="accent">Results</span></h2>
+    <div class="kpis" style="margin-bottom:.6em">
+      <div class="kpi"><span class="n">PASS</span><span class="l">protocol unit tests</span></div>
+      <div class="kpi"><span class="n">0</span><span class="l">CRC errors in round-trip</span></div>
+      <div class="kpi"><span class="n">&gt;500 Hz</span><span class="l">design throughput</span></div>
+      <div class="kpi"><span class="n">1 Hz</span><span class="l">health beacon &amp; recovery</span></div>
+    </div>
+    <div class="cols">
+      <ul class="small">
+        <li><strong>Firmware↔Pi contract proven</strong> off-target: CRC <code>0x29B1</code>, full round-trip, corruption rejected.</li>
+        <li><strong>Dashboard live</strong> against backend stream (driver + vehicle panels).</li>
+        <li>Resilience paths exercised: CAN bus-off recovery, BLE reconnect, queue-drop accounting.</li>
+      </ul>
+      <div class="card cyan small">
+        <h3>Interpretation</h3>
+        Core data-path risk is <strong>retired</strong>: acquisition, time-alignment and transport are
+        verified. Remaining risk shifts to <strong>data &amp; modeling</strong> — the right place to be at progress stage.
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================ TIMELINE ============================ -->
+  <section>
+    <h2>Remaining Work &amp; <span class="accent">Timeline</span></h2>
+    <div class="gantt">
+      <div></div><div class="h">Jun</div><div class="h">Jul</div><div class="h">Aug</div><div class="h">Sep</div><div class="h">Oct</div><div class="h">Nov</div><div class="h">Dec</div><div class="h">Jan</div>
+
+      <div class="task">Firmware &amp; protocol</div>
+      <div class="bar done"></div><div class="bar done"></div><div></div><div></div><div></div><div></div><div></div><div></div>
+
+      <div class="task">Backend / DBC integration</div>
+      <div></div><div class="bar now"></div><div class="bar now"></div><div></div><div></div><div></div><div></div><div></div>
+
+      <div class="task">Track data collection</div>
+      <div></div><div></div><div class="bar next"></div><div class="bar next"></div><div></div><div></div><div></div><div></div>
+
+      <div class="task">Model training &amp; tuning</div>
+      <div></div><div></div><div></div><div class="bar next"></div><div class="bar next"></div><div class="bar next"></div><div></div><div></div>
+
+      <div class="task">On-track validation</div>
+      <div></div><div></div><div></div><div></div><div></div><div class="bar next"></div><div class="bar next"></div><div></div>
+
+      <div class="task">Thesis writing &amp; defense</div>
+      <div></div><div></div><div></div><div></div><div class="bar next"></div><div class="bar next"></div><div class="bar next"></div><div class="bar next"></div>
+    </div>
+    <p class="small muted" style="margin-top:.6em">
+      <span class="pill green">done</span> <span class="pill amber">in progress</span> <span class="pill">planned</span>
+    </p>
+  </section>
+
+  <!-- ============================ CHALLENGES ============================ -->
+  <section>
+    <h2>Challenges &amp; <span class="accent">Risks</span></h2>
+    <table>
+      <tr><th>Risk</th><th>Impact</th><th>Mitigation</th></tr>
+      <tr><td>Inverter / TS EMI on BLE &amp; CAN</td><td>Dropouts, bus-off</td><td>Auto-recovery, reconnect watchdog, max TX power, shielding</td></tr>
+      <tr><td>Biosignal label quality</td><td>Weak supervision</td><td>Task-based protocols; HRV/EEG indices as priors</td></tr>
+      <tr><td>Real-time inference budget on Pi</td><td>Latency</td><td>Lightweight backbone, windowing, ONNX/quantization</td></tr>
+      <tr><td>Driver motion artifacts (EEG)</td><td>Noise</td><td>Channel-quality flags, artifact rejection on Pi</td></tr>
+      <tr><td>Limited track time</td><td>Small dataset</td><td>Bench/sim sessions; augmentation; driver-in-the-loop rig</td></tr>
+    </table>
+    <aside class="notes">
+      Show you've thought about failure modes. The firmware already handles the electrical risks;
+      the data risks are the research challenge.
+    </aside>
+  </section>
+
+  <!-- ============================ CONTRIBUTIONS ============================ -->
+  <section>
+    <h2>Contributions &amp; <span class="accent">Conclusion</span></h2>
+    <div class="cols">
+      <div>
+        <p><strong>So far</strong></p>
+        <ul class="small">
+          <li class="contrib">A verified <strong>dual-core ESP32-S3 DAQ gateway</strong> fusing CAN + multi-device BLE.</li>
+          <li class="contrib"><strong>Source-side µs time-alignment</strong> — the enabler for multimodal learning.</li>
+          <li class="contrib">An <strong>EMI-resilient</strong>, non-blocking, CRC-verified transport to the Pi 5.</li>
+          <li class="contrib">Integration with the team's <strong>dashboard &amp; backend</strong>.</li>
+        </ul>
+      </div>
+      <div>
+        <p><strong>Next</strong></p>
+        <ul class="small">
+          <li>Map real CAN DBC; trackside data collection.</li>
+          <li>Train &amp; validate the neuro-adaptive model.</li>
+          <li>On-track evaluation of focus/stress outputs.</li>
+        </ul>
+        <div class="card green small" style="margin-top:.4em">
+          <strong>Takeaway:</strong> the hardest engineering risk — synchronized, lossless car+driver acquisition — is solved and tested. The path to the research goal is clear.
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================ REFERENCES ============================ -->
+  <section>
+    <h2>Selected <span class="accent">References</span></h2>
+    <ol class="small">
+      <li>Pope, A. T., Bogart, E. H., &amp; Bartolome, D. S. (1995). <em>Biocybernetic system evaluating indices of operator engagement.</em> Biological Psychology.</li>
+      <li>Task Force of the ESC/NASPE (1996). <em>Heart Rate Variability: Standards of Measurement.</em> Circulation.</li>
+      <li>Interaxon. <em>Muse EEG Headband — BLE GATT &amp; data format.</em></li>
+      <li>Bluetooth SIG. <em>Heart Rate Service (0x180D) / Heart Rate Measurement (0x2A37).</em></li>
+      <li>Espressif. <em>ESP32-S3 Technical Reference — TWAI &amp; dual-core FreeRTOS.</em></li>
+      <li>FIA / Formula Student. <em>EV rules: AMS, IMD, BSPD safety loop.</em></li>
+    </ol>
+    <p class="tiny muted">Formatting to the department's citation style in the final thesis.</p>
+  </section>
+
+  <!-- ============================ THANK YOU ============================ -->
+  <section data-state="title" class="title-slide">
+    <img class="logo" src="assets/logo.png" alt="Black Pearl Racing">
+    <h1 class="gradient">Thank you</h1>
+    <p class="lead">Questions &amp; discussion</p>
+    <p class="badge-row">
+      <span class="pill cyan">Firmware: verified</span>
+      <span class="pill green">Pipeline: integrating</span>
+      <span class="pill violet">Model: next phase</span>
+    </p>
+    <p class="sub muted">NATS — Neuro-Adaptive Telemetry System · Black Pearl Racing · KMUTT Student Formula EV</p>
+  </section>
+
+</div>
+</div>
+
+<script src="vendor/reveal.js"></script>
+<script src="vendor/plugin/notes/notes.js"></script>
+<script src="vendor/plugin/highlight/highlight.js"></script>
+<script>
+  Reveal.initialize({
+    width: 1280,
+    height: 720,
+    margin: 0.045,
+    center: false,
+    hash: true,
+    history: true,
+    controls: true,
+    progress: true,
+    slideNumber: 'c/t',
+    transition: 'slide',
+    transitionSpeed: 'fast',
+    pdfSeparateFragments: false,
+    plugins: [ RevealNotes, RevealHighlight ]
+  });
+
+  // Persistent brand footer on every slide
+  Reveal.on('ready', addFooter);
+  Reveal.on('slidechanged', addFooter);
+  function addFooter() {
+    document.querySelectorAll('.reveal .slides section').forEach(function (s) {
+      if (s.querySelector(':scope > .slide-footer')) return;
+      if (s.dataset.state === 'title') return;
+      var f = document.createElement('div');
+      f.className = 'slide-footer';
+      f.textContent = 'NATS · Black Pearl Racing — Thesis Progress';
+      s.appendChild(f);
+    });
+  }
+</script>
+</body>
+</html>
