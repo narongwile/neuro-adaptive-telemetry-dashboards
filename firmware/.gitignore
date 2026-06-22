@@ -1,0 +1,10 @@
+# PlatformIO build output
+.pio/
+.pioenvs/
+.piolibdeps/
+# host test binaries
+test_protocol
+*.o
+*.bin
+__pycache__/
+*.pyc
