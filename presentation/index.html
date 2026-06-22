@@ -33,6 +33,13 @@
       Black Pearl Racing — KMUTT Student Formula EV<br>
       <span class="muted">Presenter: [Your Name] &nbsp;·&nbsp; Advisor: [Advisor Name]</span>
     </p>
+    <div class="inst-bar">
+      <img src="assets/taist.jpg" alt="TAIST-Tokyo Tech">
+      <span class="div"></span>
+      <img src="assets/kmutt.png" alt="KMUTT">
+      <span class="div"></span>
+      <img src="assets/nstda.png" alt="NSTDA">
+    </div>
     <aside class="notes">
       Greet the committee. One-sentence hook: "We instrument not just the car, but the
       driver — and fuse both in real time to predict focus and stress on track."
@@ -334,32 +341,128 @@ if (alerts & TWAI_ALERT_BUS_RECOVERED) twai_start();   // self-heal after invert
     </section>
   </section>
 
-  <!-- ============================ DATA + DL ============================ -->
+  <!-- ==================== RPi-5 PIPELINE (vertical stack) ==================== -->
   <section>
-    <h2>Data Pipeline &amp; <span class="accent">Deep-Learning Model</span></h2>
-    <div class="cols-2-1">
-      <div>
-        <p class="small"><strong>On the Pi 5:</strong> <code>nat_reader.py</code> re-syncs → CRC → decodes CAN/EEG/HR →
-        <strong>aligns all modalities on the shared ts_us grid</strong> → windows → model.</p>
-        <table>
-          <tr><th>Model I/O</th><th>Detail</th></tr>
-          <tr><td>Inputs</td><td>EEG bands (α/β/θ/δ), HR/HRV, APPS, brake, speed, g-force, motor/batt</td></tr>
-          <tr><td>Backbone</td><td>Temporal CNN → BiLSTM (baseline) → Transformer (planned)</td></tr>
-          <tr><td>Outputs</td><td>Focus score, stress probability, fatigue, anomaly flag</td></tr>
-          <tr><td>Rate</td><td>Sliding window, inference ≥ 10 Hz → MQTT → dashboard</td></tr>
-        </table>
+    <section>
+      <h2>RPi-5 Pipeline — <span class="accent">parse → align → model</span></h2>
+      <div class="pipe" style="margin:.3em 0 .6em">
+        <span class="step o"><b>USB-CDC</b></span><span class="a">→</span>
+        <span class="step"><b>1 Parse</b><br>re-sync · CRC</span><span class="a">→</span>
+        <span class="step"><b>2 Align</b><br>ts_us grid</span><span class="a">→</span>
+        <span class="step"><b>3 Features</b><br>EEG/HRV/CAN</span><span class="a">→</span>
+        <span class="step m"><b>4 Model</b><br>focus · stress</span><span class="a">→</span>
+        <span class="step o"><b>MQTT</b><br>dashboard</span>
       </div>
-      <div class="card violet small">
-        <h3>Feature examples</h3>
-        Focus index = <strong>β / (α + θ)</strong><br><br>
-        Stress ∝ <strong>RMSSD↓, LF/HF↑</strong><br><br>
-        Aligned with throttle/brake events to learn <em>context-dependent</em> cognitive load.
+      <div class="cols">
+        <ul class="small">
+          <li>Single async loop on the Pi&nbsp;5 (16&nbsp;GB) — <code>tools/nat_pipeline.py</code>.</li>
+          <li>Inference cadence <strong>10&nbsp;Hz</strong> (configurable) → MQTT → React dashboard.</li>
+          <li>Optional deps degrade gracefully (numpy / torch / paho); <code>--simulate</code> needs no hardware.</li>
+        </ul>
+        <div class="card cyan small">
+          <h3>Latency budget</h3>
+          gateway µs-stamp → USB ≈ <strong>&lt;2 ms</strong> · parse+align ≈ <strong>&lt;1 ms</strong> ·
+          inference ≈ <strong>3–8 ms</strong> · MQTT → UI ≈ <strong>&lt;20 ms</strong>.
+        </div>
       </div>
-    </div>
-    <aside class="notes">
-      Be honest: data-collection + training is the upcoming phase. Baseline model defined;
-      the gateway makes labeled, aligned datasets possible.
-    </aside>
+      <p class="small muted">↓ vertical: parse · align · features+model · serve &amp; verify</p>
+      <aside class="notes">
+        This whole stack is implemented and runs in simulate mode today; what's pending is
+        training on real labeled track data. Walk the four boxes left-to-right.
+      </aside>
+    </section>
+
+    <section>
+      <h3>1 · Parse &amp; validate</h3>
+      <pre><code data-trim data-noescape class="language-python">def frames(port):                 # nat_reader.py — reused by the pipeline
+    buf = bytearray()
+    while True:
+        buf.extend(port.read(512))
+        while len(buf) >= HEADER_LEN:
+            if buf[0] != 0xAA or buf[1] != 0xBB:   # re-sync on the marker
+                buf.pop(0); continue
+            length = buf[13] | (buf[14] << 8)
+            total  = HEADER_LEN + length + 2
+            if len(buf) < total: break
+            body   = bytes(buf[2:HEADER_LEN+length])
+            crc_rx = buf[HEADER_LEN+length] | (buf[HEADER_LEN+length+1] << 8)
+            if crc16_ccitt(body) != crc_rx:        # integrity gate
+                buf.pop(0); continue
+            yield decode(buf)                      # CAN / EEG / HR + ts_us</code></pre>
+      <p class="small">Re-syncs on <code>0xAA 0xBB</code>, rejects any frame failing CRC-16 — verified against firmware bytes.</p>
+    </section>
+
+    <section>
+      <h3>2 · Time alignment <span class="muted small">(the crux for ML)</span></h3>
+      <div class="cols">
+        <ul class="small">
+          <li>Every record already carries the gateway's <strong>µs clock</strong> → one coherent time base.</li>
+          <li><strong>CAN</strong> → last-value-hold (state).</li>
+          <li><strong>EEG</strong> → per-channel ring buffer @256&nbsp;Hz; packet samples spread back over 1/fs.</li>
+          <li><strong>HR/RR</strong> → rolling window for HRV.</li>
+          <li>A fixed <strong>10&nbsp;Hz tick</strong> snapshots an aligned feature frame.</li>
+        </ul>
+        <pre><code data-trim data-noescape class="language-python">def update(self, mtype, ts_us, sub, rec):
+    if mtype == MSG_CAN:                 # state: last-value-hold
+        self.vehicle.update(CAN_DECODERS[rec["id"]](rec["data"]))
+    elif mtype == MSG_HR:
+        self.rr.extend(r/1024*1000 for r in rec["rr"])
+    elif mtype == MSG_EEG:              # spread 12 samples over 1/fs
+        for k, uv in enumerate(decode_muse_eeg(rec["raw"])):
+            t = ts_us - int((N-1-k)*1e6/256)
+            self.eeg[sub].append((t, uv))</code></pre>
+      </div>
+    </section>
+
+    <section>
+      <h3>3 · Features &amp; model</h3>
+      <div class="cols">
+        <div>
+          <p class="small"><strong>Features</strong></p>
+          <ul class="tiny">
+            <li>EEG band powers via Hann-windowed FFT → δ θ α β</li>
+            <li><strong>Focus index = β / (α + θ)</strong></li>
+            <li><strong>HRV RMSSD</strong> from RR intervals</li>
+            <li>Vehicle: APPS, brake, speed, SOC, pack V/I</li>
+          </ul>
+          <p class="small"><strong>Model</strong> — CNN→BiLSTM (torch) with an interpretable heuristic fallback.</p>
+        </div>
+        <pre><code data-trim data-noescape class="language-python">def infer(self, f):
+    if self.net:                        # trained CNN-BiLSTM
+        return self.net(window(f))
+    # interpretable baseline (no weights yet)
+    focus  = sigmoid((f["focus_index"]-0.8)*2)*100
+    stress = sigmoid((45-f["rmssd"])/15
+                     + (f["focus_index"]-1.2))
+    return {"focus": focus, "stress": stress,
+            "fatigue": ..., "anomaly": ...}</code></pre>
+      </div>
+      <p class="small muted">Outputs: focus score · stress probability · fatigue · anomaly flag.</p>
+    </section>
+
+    <section>
+      <h3>4 · Serve &amp; verify</h3>
+      <div class="cols-2-1">
+        <div>
+          <p class="small">Aligned features + inference published to <code>nats/inference</code> (MQTT) →
+          React/Three.js dashboard. Runs <strong>today in <code>--simulate</code></strong> (no hardware):</p>
+          <pre><code data-trim data-noescape class="language-json">infer: {"t": 1639964, "focus": 16.8, "stress": 0.782,
+        "fatigue": 0.182, "anomaly": false, "bpm": 72,
+        "rmssd": 7.8, "vehicle": {"apps1": 100.0,
+        "soc": 78, "pack_v": 598.0, "pack_i": -15.0}}</code></pre>
+        </div>
+        <div class="card green small">
+          <h3>Status</h3>
+          ✓ Pipeline parse→align→model→publish <strong>runs end-to-end</strong><br>
+          ✓ CAN decode, HRV, focus/stress populated<br>
+          ◐ Next: numpy/torch on Pi + <strong>train on labeled track data</strong>
+        </div>
+      </div>
+      <aside class="notes">
+        Be honest with the committee: the engineering pipeline is complete and demonstrable;
+        the research step ahead is collecting labeled data and training the model.
+      </aside>
+    </section>
   </section>
 
   <!-- ============================ PROGRESS ============================ -->
@@ -499,6 +602,13 @@ if (alerts & TWAI_ALERT_BUS_RECOVERED) twai_start();   // self-heal after invert
       <span class="pill violet">Model: next phase</span>
     </p>
     <p class="sub muted">NATS — Neuro-Adaptive Telemetry System · Black Pearl Racing · KMUTT Student Formula EV</p>
+    <div class="inst-bar">
+      <img src="assets/taist.jpg" alt="TAIST-Tokyo Tech">
+      <span class="div"></span>
+      <img src="assets/kmutt.png" alt="KMUTT">
+      <span class="div"></span>
+      <img src="assets/nstda.png" alt="NSTDA">
+    </div>
   </section>
 
 </div>

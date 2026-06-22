@@ -155,6 +155,23 @@
 .title-slide .sub { color: var(--bp-muted); font-size: .8em; }
 .badge-row .pill { font-size: .55em; }
 
+/* institutional logo bar (white plate so dark-on-white logos read on dark bg) */
+.inst-bar {
+  display: inline-flex; align-items: center; gap: 1.5em;
+  background: #ffffff; border-radius: 12px; padding: 0.5em 1.2em;
+  margin-top: 0.6em; box-shadow: 0 4px 24px rgba(0,0,0,.35);
+}
+.inst-bar img { height: 46px; width: auto; display: block; }
+.inst-bar .div { width: 1px; height: 38px; background: rgba(0,0,0,.12); }
+
+/* pipeline flow chips */
+.pipe { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: .35em; font-size: .66em; }
+.pipe .step { background: var(--bp-panel); border: 1px solid var(--bp-border); border-radius: 10px; padding: .35em .7em; }
+.pipe .step b { color: var(--bp-cyan); }
+.pipe .a { color: var(--bp-muted); }
+.pipe .step.m { border-color: rgba(192,132,252,.6); }
+.pipe .step.o { border-color: rgba(52,211,153,.6); }
+
 /* ---- Footer brand + slide number -----------------------------------------*/
 .reveal .slide-footer {
   position: absolute; bottom: 12px; left: 24px;

@@ -65,6 +65,7 @@ firmware/
 ├── src/main.cpp              # globals, PSRAM queue, TX + status tasks, setup
 └── tools/
     ├── nat_reader.py         # Pi-5 reference parser (pyserial) + Muse decode
+    ├── nat_pipeline.py       # Pi-5 pipeline: parse → align → model → MQTT (--simulate)
     ├── test_protocol.cpp     # host round-trip / CRC / corruption test
     └── test_protocol.py      # cross-checks Pi parser vs firmware frames
 ```
@@ -121,6 +122,19 @@ python3 tools/nat_reader.py /dev/ttyACM0
 `decode_muse_eeg()` for 12-bit unpacking. It is the seam where the existing
 backend plugs in: CAN → `vehicle_telemetry`, EEG → `muse_driver`, HR → vitals/HRV,
 then align by `ts_us` → deep-learning model → MQTT → dashboard.
+
+`nat_pipeline.py` is the full reference pipeline built on top of it —
+**parse → align → features → model → MQTT** — runnable without hardware:
+
+```bash
+python3 tools/nat_pipeline.py --simulate          # synthetic stream, no deps
+python3 tools/nat_pipeline.py --port /dev/ttyACM0 --mqtt localhost
+```
+
+It time-aligns every modality on the gateway `ts_us` clock, extracts EEG band
+powers / HRV / vehicle state, and runs a CNN-BiLSTM (PyTorch) with an
+interpretable heuristic fallback. Optional deps (numpy / torch / paho-mqtt)
+degrade gracefully.
 
 ## Host-side tests (no hardware required)
 

@@ -62,8 +62,11 @@ presentation/
 
 ## Content map
 
-1. Title · 2. Agenda · 3. Background · 4. Problem · 5. Objectives ·
-6. Scope · 7. Related work · 8. Architecture (4 layers) · 9. Hardware ·
+1. Title (NSTDA · KMUTT · TAIST-Tokyo Tech logos) · 2. Agenda · 3. Background ·
+4. Problem · 5. Objectives · 6. Scope · 7. Related work ·
+8. Architecture (4 layers) · 9. Hardware ·
 10. **Firmware** (dual-core/PSRAM → CAN → BLE → protocol → verification) ·
-11. Pipeline & DL model · 12. Progress status · 13. Results · 14. Timeline ·
+11. **RPi-5 pipeline** vertical stack (parse → align → features+model → serve;
+backed by `firmware/tools/nat_pipeline.py`) ·
+12. Progress status · 13. Results · 14. Timeline ·
 15. Challenges · 16. Contributions · 17. References · 18. Thank you.
