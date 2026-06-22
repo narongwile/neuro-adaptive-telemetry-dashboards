@@ -62,11 +62,21 @@ presentation/
 
 ## Content map
 
-1. Title (NSTDA · KMUTT · TAIST-Tokyo Tech logos) · 2. Agenda · 3. Background ·
-4. Problem · 5. Objectives · 6. Scope · 7. Related work ·
-8. Architecture (4 layers) · 9. Hardware ·
-10. **Firmware** (dual-core/PSRAM → CAN → BLE → protocol → verification) ·
-11. **RPi-5 pipeline** vertical stack (parse → align → features+model → serve;
-backed by `firmware/tools/nat_pipeline.py`) ·
-12. Progress status · 13. Results · 14. Timeline ·
-15. Challenges · 16. Contributions · 17. References · 18. Thank you.
+Structured for the **TAIST Research Progress** examination (logos: NSTDA · KMUTT ·
+TAIST-Tokyo Tech on title + closing):
+
+- **Title** (1)
+- **Background & Literature review** (5): landscape → driver state → physiological
+  sensing → fusion & multimodal DL → research gap/positioning
+- **Thesis title & objectives** (1)
+- **Methodology & experimental setup** (4): research design → DAQ gateway (firmware)
+  → pipeline & model → experimental & evaluation
+- **Expected results & current progress** (4): status → preliminary results →
+  expected results → contributions & impact
+- **Research & publication schedule** (1): Gantt + publication milestone
+- **Thank you** (1) + **References** appendix
+
+> Literature citations and the schedule quarters are built from standard
+> domain sources / reasonable assumptions — **reconcile them with your
+> `literature_review_v2_with_methodology.tex`, `NATS_Literature_Review_Requirements.tex`
+> and `TAIST_Research_Progress_Report_2025.tex`** (marked inline on the slides).
